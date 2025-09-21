@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>25×40mm Label – Barcode | Name | Price</title>
+  <!-- JsBarcode CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <style>
+    /* Reset */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root { --gap: 8px; --radius: 10px; --pad: 14px; --cardShadow: 0 14px 30px rgba(0,0,0,.08); }
+    .app { width: min(560px, 92vw); margin: 28px auto; padding: var(--pad); }
+    .screen-only { display: block; }
+    @media print { .screen-only { display: none !important; } body { background: #fff; } }
+    html, body { height: 100%; background: #f6f7f9; }
+    body { display: grid; place-items: center; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+
+    /* Physical size of the label (WIDTH × HEIGHT) */
+    .label {
+      width: 40mm;           /* ← العرض */
+      height: 25mm;          /* ← الارتفاع */
+      background: #fff;
+      color: #000;
+      border-radius: 2mm;
+      padding: 1.8mm;        /* هامش أمان للطابعة الحرارية */
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1mm;
+      box-shadow: var(--cardShadow);
+      border: 1px solid #e5e7eb;
+    }
+    @media print { .label { box-shadow: none; border: 0; } }
+
+    /* Top: product name */
+    .name {
+      text-align: center;
+      font-size: 9px;        /* مضبوطة لمقاس 40×25 */
+      line-height: 1.1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #000;
+      font-weight: 600;
+      letter-spacing: .1px;
+      max-width: 100%;
+      direction: ltr;
+    }
+
+    /* Middle: barcode area */
+    .code {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      padding-inline: 0.5mm;
+    }
+    .code svg { width: 100%; height: 100%; }
+
+    .barcode-number {
+      text-align: center;
+      font-size: 8px;
+      line-height: 1;
+      color: #000;
+      letter-spacing: .3px;
+    }
+
+    /* Bottom: price */
+    .price {
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 400; font-size: 11px;
+      color: #000;
+      letter-spacing: .2px;
+    }
+
+    /* Controls styling */
+    .controls {
+      margin-bottom: 16px; display: grid; grid-template-columns: 1fr; gap: var(--gap); background: #fff; padding: 14px; border: 1px solid #e5e7eb; border-radius: var(--radius); box-shadow: var(--cardShadow);
+    }
+    .controls .field { display: grid; gap: 6px; }
+    .controls label { font-size: 12px; color: #111; }
+    .controls input[type="text"] { padding: 10px 12px; font-size: 14px; border: 1px solid #cbd5e1; border-radius: 8px; width: 100%; max-width: none; }
+    .actions { display:flex; gap: var(--gap); justify-content:center; }
+    .btn { padding: 10px 14px; border: 1px solid #111; background:#fff; border-radius: 8px; cursor:pointer; transition: transform .06s ease; }
+    .btn:active { transform: translateY(1px); }
+
+    /* Export button styling */
+    #export-pdf-btn {
+      margin-top: 10px;
+      padding: 6px 12px;
+      font-size: 14px;
+      cursor: pointer;
+      border: 1px solid #0f172a;
+      background-color: #fff;
+      border-radius: 4px;
+      transition: background-color 0.3s ease;
+    }
+    #export-pdf-btn:hover {
+      background-color: #0f172a;
+      color: #fff;
+    }
+
+    /* Print: ensure exact physical size */
+    @media print {
+      @page { size: 40mm 25mm; margin: 0; }
+      body { background: transparent; }
+      .label { border: 0; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="controls screen-only">
+      <div class="field">
+        <label for="input-name">اسم المنتج</label>
+        <input type="text" id="input-name" placeholder="اسم المنتج" />
+      </div>
+      <div class="field">
+        <label for="input-barcode">رقم الباركود</label>
+        <input type="text" id="input-barcode" placeholder="123456789012" />
+      </div>
+      <div class="field">
+        <label for="input-price">السعر</label>
+        <input type="text" id="input-price" placeholder="مثال: 3.500" />
+      </div>
+      <div class="actions">
+        <button id="update-label-btn" class="btn">تحديث المعاينة</button>
+        <button id="export-pdf-btn" class="btn">تصدير PDF</button>
+      </div>
+    </div>
+
+    <div class="label" id="label">
+      <div class="name" id="name">اسم المنتج</div>
+      <div class="code"><svg id="barcode"></svg></div>
+      <div class="barcode-number" id="barcode-number"></div>
+      <div class="price" id="price">BD 0.000</div>
+    </div>
+  </div>
+
+  <script>
+    // ======== CONFIG ========
+    const CONFIG = {
+      productName: "Product Name",
+      price: "BD 22.560",
+      data: "GGGG123123",   // غيّرها لرقم صنفك
+      format: "CODE128",       // CODE128 / EAN13 / EAN8 / UPC / ITF
+      barFillRatio: 0.55,       // كم يشغل الباركود من ارتفاع المساحة الوسطى
+      targetModules: 110        // لضبط سماكة الأشرطة تلقائيًا
+    };
+
+    // اكتب قيمك من بارامترات الرابط (اختياري)
+    // مثال: ?name=Tea%20Mug&price=BD%203.500&data=123456&format=CODE128
+    const params = new URLSearchParams(location.search);
+    if (params.has('name')) CONFIG.productName = params.get('name');
+    if (params.has('price')) CONFIG.price = params.get('price');
+    if (params.has('data')) CONFIG.data = params.get('data');
+    if (params.has('format')) CONFIG.format = params.get('format');
+
+    // ضع النصوص
+    document.getElementById('name').textContent = CONFIG.productName;
+    document.getElementById('price').textContent = "BD " + CONFIG.price.replace(/^BD\s*/i, "");
+    document.getElementById('barcode-number').textContent = CONFIG.data;
+
+    document.getElementById('update-label-btn').addEventListener('click', () => {
+      const nameVal = document.getElementById('input-name').value.trim();
+      const codeVal = document.getElementById('input-barcode').value.trim();
+      const priceVal = document.getElementById('input-price').value.trim();
+      if (nameVal) CONFIG.productName = nameVal;
+      if (codeVal) CONFIG.data = codeVal;
+      if (priceVal) CONFIG.price = priceVal;
+      document.getElementById('name').textContent = CONFIG.productName;
+      document.getElementById('barcode-number').textContent = CONFIG.data;
+      document.getElementById('price').textContent = "BD " + CONFIG.price.replace(/^BD\s*/i, "");
+      renderBarcode();
+    });
+
+    // حساب عرض الخطوط تلقائياً بحسب عرض المساحة
+    function renderBarcode() {
+      const svg = document.getElementById('barcode');
+      svg.innerHTML = '';
+
+      const codeBox = svg.parentElement.getBoundingClientRect();
+      const safeWidthPx = codeBox.width - 2; // هامش بسيط جدًا
+      const barWidth = Math.max(1, Math.floor(safeWidthPx / CONFIG.targetModules));
+      const heightPx = Math.max(30, Math.floor(codeBox.height * CONFIG.barFillRatio));
+
+      try {
+        // Adjusted bar width to be thinner for clearer printing
+        JsBarcode(svg, CONFIG.data, {
+          format: CONFIG.format,
+          width: Math.max(1, barWidth - 1),
+          height: heightPx,
+          displayValue: false,
+          margin: 0,
+          background: 'transparent',
+          lineColor: '#000'
+        });
+        // Fit the SVG neatly
+        const box = svg.getBBox();
+        svg.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
+        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        svg.removeAttribute('style');
+      } catch (e) {
+        svg.outerHTML = `<div style="color:#dc2626;font:12px/1.2 ui-sans-serif; text-align:center;">خطأ في توليد الباركود: ${e?.message || e}</div>`;
+      }
+    }
+
+    // أرسم الآن وبعد أي تغيير لحجم النافذة (نادرًا يفيد في المعاينة)
+    renderBarcode();
+    addEventListener('resize', () => { renderBarcode(); });
+
+    document.getElementById('export-pdf-btn').addEventListener('click', async () => {
+      const labelElement = document.querySelector('.label');
+      // scale=12 approximates 300 DPI for higher resolution PDF export
+      const canvas = await html2canvas(labelElement, { scale: 12 });
+      const imgData = canvas.toDataURL('image/png');
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ unit: 'mm', format: [40, 25], orientation: 'landscape' });
+      pdf.addImage(imgData, 'PNG', 0, 0, 40, 25);
+      pdf.save('label.pdf');
+    });
+  </script>
+</body> 
+</html>
